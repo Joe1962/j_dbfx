@@ -1,5 +1,14 @@
 CHANGELOG j_dbfx:
 
+261202
+	RS_new: Added buildSelectClause.
+261201
+	RS_new: Added buildWhereClause, buildOrderByClause.
+	RS_new: Further evolution and cleanup of deprecated methods.
+261130
+	Added package records with REC_insertColumn, REC_tableStruct.
+	Added package interfaces with i_ColumnReader, i_ColumnSetter, i_ParamBinder.
+	Updated RS_new to SALVA_backend style.
 261027
 	Fixed project version (pom.xml) typo from 1.0,16 to 1.0.16.
 	Added package global with classes FLAGS, GLOBAL.

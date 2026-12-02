@@ -4,6 +4,8 @@
  */
 package cu.jsoft.j_dbfx;
 
+import cu.jsoft.j_dbfx.records.REC_tableStruct;
+import cu.jsoft.j_dbfx.records.REC_insertColumn;
 import cu.jsoft.j_dbfx.global.FLAGS;
 import cu.jsoft.j_dbfx.types.TYP_FieldValuePair;
 import static cu.jsoft.j_utilsfx.utils.SUB_UtilsNotifications.echoClassMethodComment;
@@ -17,11 +19,15 @@ import java.sql.Timestamp;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /**
@@ -34,47 +40,311 @@ import java.util.UUID;
  * @param <T>
  */
 public abstract class RS_new<T> {
-	protected Connection MyConn;
-	protected String dbSchema;
-	protected String dbTableFull;
-	protected String dbTableName;
-	protected String dbCountField;
-	protected ResultSet RST;
-	protected static final DateTimeFormatter ISO_UTC = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSXXX").withZone(ZoneOffset.UTC);
-	protected String sqlAllFieldsSelect;
-	protected String sqlAppendTail;
+	protected Class logClass;
+	protected String logClassDesc;
+	private Connection MyConn;
+	private String dbSchema;
+	public String dbTableFull;
+	private String dbTableName;
+	private String dbCountField;
+	public ResultSet RST;
+	private static final DateTimeFormatter ISO_UTC = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSXXX").withZone(ZoneOffset.UTC);
+	private String sqlAllFieldsSelect;
+	private String sqlAllFieldsSelectJoins;
+	private String sqlAppendTail;
+	protected HashMap<Integer, REC_tableStruct<T>> tableMap = new HashMap<>();
+	protected List<REC_insertColumn<T>> insertColumns = new ArrayList<>();
+
+	// Unique-only columns that may appear in a WHERE clause.
+	// Empty by default → updateRowNew() refuses to run until the subclass declares them.
+	protected Set<String> uniqueWhereColumns = Set.of();
 
 
 
-	public abstract T getCurrent() throws SQLException;
-	public abstract void appendRowHelper(T MyRow, PreparedStatement pstmt) throws SQLException;
-	public abstract int updateRow(T MyRow, TYP_FieldValuePair WhereParam) throws SQLException;
+	protected abstract T newTuple();						// factory for the empty POJO
+	protected abstract void fillMap();
+	protected abstract void fillInsertColumns();		// Subclass declares its INSERT columns here
+	protected abstract void fillWhereColumns();		// Subclasses override to declare their unique key columns.
 
 
 
-	protected String prepSQL(String SQL, String OrderByString) {
-		if (!OrderByString.isBlank()) {
-			return SQL + " " + OrderByString + ";";
-		} else {
-			return SQL;
+	protected void fillup() {
+		fillMap();
+		fillInsertColumns();
+		fillWhereColumns();
+		}
+
+	/**
+	 * Quotes a single SQL identifier for PostgreSQL (handles embedded quotes).
+	 * @param identifier
+	 * @return 
+	 */
+	protected static String q(String identifier) {
+		return "\"" + identifier.replace("\"", "\"\"") + "\"";
+	}
+
+	/**
+	 * Quotes a possibly-qualified name like admin.users → "admin"."users".
+	 * @param fullName
+	 * @return 
+	 */
+	protected static String qTable(String fullName) {
+		StringBuilder sb = new StringBuilder();
+		for (String part : fullName.split("\\.")) {
+			if (sb.length() > 0) {
+				sb.append('.');
+			}
+			sb.append(q(part));
+		}
+		return sb.toString();
+	}
+
+	// Build the INSERT tail automatically from insertColumns
+	protected String buildInsertTail() {
+		if (insertColumns.isEmpty()) {
+			return " DEFAULT VALUES";
+	}
+		StringBuilder sb = new StringBuilder(" (");
+		for (int i = 0; i < insertColumns.size(); i++) {
+			if (i > 0) {
+				sb.append(", ");
+			}
+			// In buildInsertTail / updateRowNew, force lowercase before quoting:
+			sb.append(q(insertColumns.get(i).columnName().toLowerCase(Locale.ROOT)));			// ← quoted
+		}
+		sb.append(") VALUES (");
+		for (int i = 0; i < insertColumns.size(); i++) {
+			if (i > 0) {
+				sb.append(", ");
+			}
+			sb.append('?');
+		}
+		sb.append(")");
+		return sb.toString();
+	}
+
+	protected void bindInsertParams(T row, PreparedStatement pstmt) throws SQLException {
+		int n = 1;
+		for (REC_insertColumn<T> col : insertColumns) {
+			col.binder().bind(pstmt, n++, row);
 		}
 	}
 
-	protected void runSQLQuery(PreparedStatement pstmt) throws SQLException {
-		RST = pstmt.executeQuery();
-		RST.first();
+	private String buildSelectClause(SortedMap<Integer, String> paramFields) {
+		// NOTES: In the calling method, insert consecutive Integer keys from 1 to last in the SortedMap.
+		// NOTES: The fieldnames will be added to the SQL 'SELECT' in the key order.
+
+		if (paramFields == null) {
+			return "";
+		}
+
+		if (paramFields.isEmpty()) {
+			return "";
+		}
+
+		StringBuilder sbSQL = new StringBuilder("SELECT ");
+
+		for (Map.Entry<Integer, String> entry : paramFields.entrySet()) {
+			Integer key = entry.getKey();
+			String value = entry.getValue();
+			
+			sbSQL.append(value);
+
+			if (key < paramFields.lastKey()) {
+				sbSQL.append(", ");
+			}
+		}
+
+		return sbSQL.toString();
+	}
+
+	private String buildWhereClause(SortedMap<Integer, TYP_FieldValuePair> paramWhere) {
+		// NOTES: In the calling method, insert consecutive Integer keys from 1 to last in the SortedMap.
+		// NOTES: The fieldname/fieldvalue pairs will be added to the SQL 'WHERE' in the key order.
+
+		if (paramWhere == null) {
+			return "";
+		}
+
+		if (paramWhere.isEmpty()) {
+			return "";
+		}
+
+		StringBuilder sbSQL = new StringBuilder(" WHERE ");
+
+		for (Map.Entry<Integer, TYP_FieldValuePair> entry : paramWhere.entrySet()) {
+			Integer key = entry.getKey();
+			TYP_FieldValuePair value = entry.getValue();
+			
+			sbSQL.append(value.getFieldName());
+			sbSQL.append(" = ");
+			Object temp = value.getFieldValue();
+			if (temp instanceof UUID || temp instanceof String || temp instanceof java.sql.Date) {
+				sbSQL.append("'");
+				sbSQL.append(value.getFieldValue());
+				sbSQL.append("'");
+			} else {
+				sbSQL.append(value.getFieldValue());
+			}
+
+			if (key < paramWhere.lastKey()) {
+				sbSQL.append(" AND ");
+			}
+		}
+
+		return sbSQL.toString();
+	}
+
+	private String buildOrderByClause(SortedMap<Integer, String> paramOrderBy) {
+		// NOTES: In the calling method, insert consecutive Integer keys from 1 to last in the SortedMap.
+		// NOTES: The fieldnames will be added to the SQL 'ORDER BY' in the key order.
+
+		if (paramOrderBy == null) {
+			return "";
+		}
+
+		if (paramOrderBy.isEmpty()) {
+			return "";
+		}
+
+		StringBuilder sbSQL = new StringBuilder(" ORDER BY ");
+
+		for (Map.Entry<Integer, String> entry : paramOrderBy.entrySet()) {
+			Integer key = entry.getKey();
+			String value = entry.getValue();
+			
+			sbSQL.append(value);
+
+			if (key < paramOrderBy.lastKey()) {
+				sbSQL.append(", ");
+			}
+		}
+
+		return sbSQL.toString();
+	}
+
+	public T getCurrentNew() throws SQLException {
+		// TODO: Only for legacy classes, please remember to migrate them and remove this...!!!
+		if (tableMap.isEmpty()) {
+			return null;			// TODO: Better to throw a custom exception...???
+		}
+
+		if (getRST() == null || getRST().getRow() <= 0) {
+			return null;
+		}
+
+		T tuple = newTuple();
+
+		for (REC_tableStruct<T> ts : tableMap.values()) {
+			Object value = ts.reader().read(ts.fieldName());
+			ts.setter().set(tuple, value);
+		}
+
+		return tuple;
+	}
+
+	public int appendRowNew(T MyRow) throws SQLException {
+		PreparedStatement pstmt = appendRowHelperNew(MyRow, false);
+		return pstmt.executeUpdate();
+	}
+
+	public T appendRowReturningNew(T MyRow) throws SQLException {
+		if (tableMap.isEmpty()) {
+			return null;			// TODO: Better to throw a custom exception...???
+		}
+
+		PreparedStatement pstmt = appendRowHelperNew(MyRow, true);
+		setRST(pstmt.executeQuery());
+		if (getRST() == null) {
+			return null;
+		}
+		return getRST().first() ? getCurrentNew() : null;  // ← was getCurrent()
+	}
+
+	public PreparedStatement appendRowHelperNew(T MyRow, boolean Returning) throws SQLException {
+		StringBuilder SQL = new StringBuilder("INSERT INTO ");
+		SQL.append(qTable(getDbTableFull()));                        // ← quoted
+		SQL.append(buildInsertTail());
+		if (Returning) {
+			SQL.append(" RETURNING *");   // * needs no quoting
+		}
+
+		PreparedStatement pstmt = MyConn.prepareStatement(
+			SQL.toString(),
+			ResultSet.TYPE_SCROLL_INSENSITIVE,
+			ResultSet.CONCUR_UPDATABLE);
+		bindInsertParams(MyRow, pstmt);
+		return pstmt;
+	}
+
+	public int updateRowNew(T MyRow, TYP_FieldValuePair paramWhere) throws SQLException {
+		if (tableMap.isEmpty()) {
+			return 0;			// TODO: Better to throw a custom exception...???
+		}
+
+		String whereCol = paramWhere.getFieldName();
+
+		// Safety net: WHERE column must be a real column of this table
+		boolean known = tableMap.values().stream()
+			.anyMatch(ts -> ts.fieldName().equals(whereCol));
+		if (!known) {
+			throw new IllegalArgumentException(
+				getClass().getSimpleName() + ".updateRowNew: unknown WHERE column '" + whereCol + "'");
+		}
+
+		// NEW: the class must declare which columns are safe to WHERE on
+		if (uniqueWhereColumns.isEmpty()) {
+			throw new IllegalStateException(
+				getClass().getSimpleName() + ".updateRowNew: fillWhereColumns() not populated — "
+				+ "WHERE must be restricted to unique columns to avoid multi-row updates");
+		}
+		if (!uniqueWhereColumns.contains(whereCol)) {
+			throw new IllegalArgumentException(
+				getClass().getSimpleName() + ".updateRowNew: WHERE column '" + whereCol
+				+ "' is not allowed; permitted: " + uniqueWhereColumns);
+		}
+
+		if (insertColumns.isEmpty()) {
+			throw new IllegalStateException(
+				getClass().getSimpleName() + ".updateRowNew: fillInsertColumns() populated no columns");
+		}
+
+		StringBuilder SQL = new StringBuilder("UPDATE ");
+		SQL.append(qTable(getDbTableFull()));                        // ← quoted
+		SQL.append(" SET ");
+		for (int i = 0; i < insertColumns.size(); i++) {
+			if (i > 0) {
+				SQL.append(", ");
+			}
+			SQL.append(q(insertColumns.get(i).columnName())).append("=?");  // ← quoted
+		}
+		SQL.append(" WHERE ").append(q(whereCol)).append("=?");      // ← quoted
+
+		int count;
+		try (PreparedStatement pstmt = MyConn.prepareStatement(SQL.toString())) {
+			int n = 1;
+			for (REC_insertColumn<T> col : insertColumns) {   // ← fixed
+				col.binder().bind(pstmt, n++, MyRow);
+			}
+			pstmt.setObject(n, paramWhere.getFieldValue());
+
+			count = pstmt.executeUpdate();
+		}
 		if (FLAGS.isDEBUG()) {
-			String QuerySQL = RST.getStatement().toString();
-			echoClassMethodComment(QuerySQL, FLAGS.isDEBUG(), false);			// DEBUG...
+			System.out.println("Updated " + count + " records...");
 		}
+		return count;
 	}
 
-	public void selectAll() throws SQLException {
+	public void selectAll(SortedMap<Integer, TYP_FieldValuePair> paramWhere, SortedMap<Integer, String> paramOrderBy) throws SQLException {
 		StringBuilder SQL = new StringBuilder(getSqlAllFieldsSelect());
 		SQL.append(getDbTableFull());
-		SQL.append(";");
+		SQL.append(getSqlAllFieldsSelectJoins());
 
-		selectSQL(SQL.toString());
+		selectSQL(SQL.toString(), paramWhere, paramOrderBy);
+	}
+
+	public void selectFields(SortedMap<Integer, TYP_FieldValuePair> paramFields, SortedMap<Integer, TYP_FieldValuePair> paramWhere, SortedMap<Integer, String> paramOrderBy) {
 	}
 
 	public void selectKeysetPaginated(String start, int limit, String orderField, boolean orderASC) throws SQLException {
@@ -108,203 +378,198 @@ public abstract class RS_new<T> {
 	public boolean SelectByUUID(UUID uuid) throws SQLException {
 		StringBuilder SQL = new StringBuilder(getSqlAllFieldsSelect());
 		SQL.append(getDbTableFull());
-		SQL.append(" WHERE uuid = ?;");
 
-		return selectSQL(SQL.toString(), uuid);
+		SortedMap<Integer, TYP_FieldValuePair> whereMap = new TreeMap<>();
+		whereMap.put(1, new TYP_FieldValuePair("uuid", uuid));
+
+		return selectSQL(SQL.toString(), whereMap, null);
 	}
 
 	public boolean SelectByNick(String nick) throws SQLException {
 		StringBuilder SQL = new StringBuilder(getSqlAllFieldsSelect());
 		SQL.append(getDbTableFull());
-		SQL.append(" WHERE nick = ?;");
 
-		return selectSQL(SQL.toString(), nick);
+		SortedMap<Integer, TYP_FieldValuePair> whereMap = new TreeMap<>();
+		whereMap.put(1, new TYP_FieldValuePair("nick", nick));
+
+		return selectSQL(SQL.toString(), whereMap, null);
 	}
 
-	public boolean SelectByOtherField(String OtherFieldName, Object otherFieldValue) throws SQLException {
+	public boolean SelectByOtherField(String OtherFieldName, Object otherFieldValue, SortedMap<Integer, String> paramOrderBy) throws SQLException {
 		StringBuilder SQL = new StringBuilder(getSqlAllFieldsSelect());
 		SQL.append(getDbTableFull());
-		SQL.append(" WHERE ");
-		SQL.append(OtherFieldName);
-		SQL.append(" = ? ;");
 
-		return selectSQL(SQL.toString(), otherFieldValue);
-	}
+		SortedMap<Integer, TYP_FieldValuePair> whereMap = new TreeMap<>();
+		whereMap.put(1, new TYP_FieldValuePair(OtherFieldName, otherFieldValue));
 
-	public int appendRow(T MyRow) throws SQLException {
-		PreparedStatement pstmt = appendRowCommon(MyRow, false);
-		return pstmt.executeUpdate();
-	}
-
-	public T appendRowReturning(T MyRow) throws SQLException {
-		PreparedStatement pstmt = appendRowCommon(MyRow, true);
-		setRST(pstmt.executeQuery());
-
-		if (getRST() == null) {
-			return null;
-		}
-
-		// Append with RETURNING:
-		if (getRST().first()) {
-			return getCurrent();
-		} else {
-			return null;
-		}
-	}
-
-	public PreparedStatement appendRowCommon(T MyRow, boolean Returning) throws SQLException {
-		StringBuilder SQL = new StringBuilder("INSERT INTO ");
-		SQL.append(getDbTableFull());
-		SQL.append(getSqlAppendTail());
-
-		if (Returning) {
-			// Append with RETURNING:
-			SQL.append("RETURNING *;");
-		} else {
-			// Append (simple):
-			SQL.append(";");
-		}
-
-		PreparedStatement pstmt = MyConn.prepareStatement(SQL.toString(), ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_UPDATABLE);
-		appendRowHelper(MyRow, pstmt);
-
-		return pstmt;
+		return selectSQL(SQL.toString(), whereMap, paramOrderBy);
 	}
 
 	/**
-	 * NOTES: In the calling method, insert consecutive Integer keys from 1 to last in the SortedMap.
-	 * NOTES: The fieldname/fieldvalue pairs will be added to the SQL 'WHERE' in the key order.
+	 * NOTES: In the calling method, insert consecutive Integer keys from 1 to
+	 * last in the SortedMap. NOTES: The fieldname/fieldvalue pairs will be added
+	 * to the SQL 'WHERE' in the key order.
 	 *
-	 * @param WhereParam
+	 * @param paramWhere
 	 * @return count of updated rows.
 	 * @throws java.sql.SQLException
 	 */
-	public int delRows(SortedMap<Integer, TYP_FieldValuePair> WhereParam) throws SQLException {
+	public int delRows(SortedMap<Integer, TYP_FieldValuePair> paramWhere) throws SQLException {
 		// NOTES: In the calling method, insert consecutive Integer keys from 1 to last in the SortedMap.
 		// NOTES: The fieldname/fieldvalue pairs will be added to the SQL 'WHERE' in the key order.
 
 		StringBuilder SQL = new StringBuilder("DELETE FROM  ");
 		SQL.append(getDbTableFull());
-		SQL.append(" WHERE ");
+		SQL.append(buildWhereClause(paramWhere));
 
-		for (Map.Entry<Integer, TYP_FieldValuePair> entry : WhereParam.entrySet()) {
-			Integer key = entry.getKey();
-			TYP_FieldValuePair value = entry.getValue();
-			
-			SQL.append(value.getFieldName());
-			SQL.append(" = ");
-			Object temp = value.getFieldValue();
-			if (temp instanceof UUID || temp instanceof String || temp instanceof java.sql.Date) {
-				SQL.append("'");
-				SQL.append(value.getFieldValue());
-				SQL.append("'");
-			} else {
-				SQL.append(value.getFieldValue());
-			}
+		int deletedCount = sqlExecUpdate(SQL.toString());
 
-			if (key < WhereParam.lastKey()) {
-				SQL.append(" AND ");
-			}
+		if (FLAGS.isDEBUG()) {
+			System.out.println("Deleted " + deletedCount + " records...");
 		}
 
-		SQL.append(";");
-
-		int count = modSQL(SQL.toString());
-
-		if (FLAGS.isDEBUG()) {System.out.println("Deleted " + count + " records...");}
-
-		return count;
+		return deletedCount;
 	}
 
 	public int Count() throws SQLException {
 		String SQL = "SELECT COUNT(" + dbCountField + ") FROM " + dbTableFull + ";";
-		PreparedStatement pstmt = MyConn.prepareStatement(SQL);
-		ResultSet rs = pstmt.executeQuery();
+		ResultSet rs = sqlExecQuery(SQL);
 
-		if (FLAGS.isDEBUG()) {System.out.println(pstmt.toString());}
-
-		while (rs.next()){
+		while (rs.next()) {
 			return rs.getInt(1);
 		}
 		return -1;
 	}
 
 	public Boolean isBoolFieldByOtherField(String boolFieldName, String OtherFieldName, Object otherFieldValue) throws SQLException {
+		// TODO: Add paramWhere, paramOrderBy handling...
 		StringBuilder SQL = new StringBuilder("SELECT ");
 		SQL.append(boolFieldName);
 		SQL.append(" FROM ");
 		SQL.append(getDbTableFull());
-		SQL.append(" WHERE ");
-		SQL.append(OtherFieldName);
-		SQL.append(" = ? ;");
 
-		if (selectSQL(SQL.toString(), otherFieldValue)) {
+		SortedMap<Integer, TYP_FieldValuePair> whereMap = new TreeMap<>();
+		whereMap.put(1, new TYP_FieldValuePair(OtherFieldName, otherFieldValue));
+
+		if (selectSQL(SQL.toString(), whereMap, null)) {
 			return getRST().getBoolean(boolFieldName);
 		} else {
 			return null;
 		}
 	}
 
-	public boolean selectSQL(String SQL) throws SQLException {
-		PreparedStatement pstmt = MyConn.prepareStatement(SQL, ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_UPDATABLE);
-		RST = pstmt.executeQuery();
-
-		if (FLAGS.isDEBUG()) {System.out.println(pstmt.toString());}
+	private boolean selectSQL(String SQL) throws SQLException {
+		RST = sqlExecQuery(SQL);
 
 		return RST.first();
 	}
 
-	public boolean selectSQL(String SQL, Object WhereParam) throws SQLException {
-		PreparedStatement pstmt = MyConn.prepareStatement(SQL, ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_UPDATABLE);
-
-		pstmt.setObject(1, WhereParam);
-
-		RST = pstmt.executeQuery();
-
-		if (FLAGS.isDEBUG()) {System.out.println(pstmt.toString());}
+	private boolean selectSQL(String SQL, SortedMap<Integer, TYP_FieldValuePair> paramWhere, SortedMap<Integer, String> paramOrderBy) throws SQLException {
+		String fullSQL = SQL + buildWhereClause(paramWhere) + buildOrderByClause(paramOrderBy);
+		RST = sqlExecQuery(fullSQL);
 
 		return RST.first();
 	}
 
-	public int modSQL(String SQL) throws SQLException {
-		PreparedStatement pstmt = MyConn.prepareStatement(SQL);
+	private ResultSet sqlExecQuery(String SQL) throws SQLException {
+		PreparedStatement pstmt = MyConn.prepareStatement(SQL, ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_UPDATABLE);
+		RST = pstmt.executeQuery();
+		RST.first();
 
-		int retInt = pstmt.executeUpdate();
-
-		if (FLAGS.isDEBUG()) {System.out.println(pstmt.toString());}
-
-		return retInt;
+		if (FLAGS.isDEBUG()) {
+			// TODO: Is there any difference (like including the parameters)...???
+			//System.out.println(pstmt.toString());
+			System.out.println(RST.getStatement().toString());
+		}
+		
+		return RST;
 	}
 
-	public int modSQL(String SQL, HashMap<Integer, Object> fv) throws SQLException {
-		PreparedStatement pstmt = MyConn.prepareStatement(SQL);
+	private int sqlExecUpdate(String SQL) throws SQLException {
+		int retInt;
 
-		for (Map.Entry<Integer, Object> entry : fv.entrySet()) {
-			pstmt.setObject(entry.getKey(), entry.getValue());
+		try (PreparedStatement pstmt = MyConn.prepareStatement(SQL)) {
+
+			retInt = pstmt.executeUpdate();
+
+			if (FLAGS.isDEBUG()) {
+				System.out.println(pstmt.toString());
+			}
 		}
 
-		int retInt = pstmt.executeUpdate();
-
-		if (FLAGS.isDEBUG()) {System.out.println(pstmt.toString());}
-
 		return retInt;
+	}
+
+	private Object sqlExec(String SQL) throws SQLException {
+		Statement stmt = MyConn.createStatement();
+		boolean retBool = stmt.execute(SQL);
+
+		if (FLAGS.isDEBUG()) {
+			System.out.println(stmt.toString());
+		}
+
+		if (retBool) {
+			return stmt.getResultSet();			// TODO: execute permits a result of more than 1 ResultSet (getMoreResults())...!!!
+		} else {
+			return stmt.getUpdateCount();
+		}
 	}
 
 	/**
 	 * NOTE: Requires safetyNet parameter == "Danger Will Robinson!".
 	 * 
 	 * @param safetyNet
+	 * @return 
 	 * @throws SQLException
 	 */
-	public void doTruncateTable(String safetyNet) throws SQLException {
+	public boolean doTruncateTable(String safetyNet) throws SQLException {
 		// Truncate DB table, probably postgreSQL-specific...
-		if (!safetyNet.equals("Danger Will Robinson!")) {return;}
+		if (!safetyNet.equals("Danger Will Robinson!")) {
+			return false;
+		}
 
 		StringBuilder SQL = new StringBuilder("TRUNCATE ");
 		SQL.append(dbTableFull);
 		SQL.append(" RESTART IDENTITY CASCADE");
-		PreparedStatement pstmt = MyConn.prepareStatement(SQL.toString());
-		pstmt.executeUpdate();
+
+		sqlExec(SQL.toString());
+		return true;
+	}
+
+
+
+	// Custom exception for deprecated methods under migration:
+	private UnsupportedOperationException deprecated(String method) {
+		return new UnsupportedOperationException(logClassDesc + "." + method + " is deprecated.");
+	}
+
+	@Deprecated(forRemoval = true)
+	public int modSQL(String SQL, HashMap<Integer, Object> fv) throws SQLException {
+		int retInt;
+
+		try (PreparedStatement pstmt = MyConn.prepareStatement(SQL)) {
+
+			for (Map.Entry<Integer, Object> entry : fv.entrySet()) {
+				pstmt.setObject(entry.getKey(), entry.getValue());
+			}
+
+			retInt = pstmt.executeUpdate();
+
+			if (FLAGS.isDEBUG()) {
+				System.out.println(pstmt.toString());
+			}
+		}
+
+		return retInt;
+	}
+
+	@Deprecated(forRemoval = true)
+	protected String prepSQL(String SQL, String OrderByString) {
+		if (!OrderByString.isBlank()) {
+			return SQL + " " + OrderByString + ";";
+		} else {
+			return SQL;
+		}
 	}
 
 
@@ -374,6 +639,8 @@ public abstract class RS_new<T> {
 		return RST.next();
 	}
 
+
+
 	public Boolean[] getJDBCBooleanArraySafe(ResultSet RST, String columnName) throws SQLException {
 		if (RST == null || columnName == null) {
 			return null;
@@ -383,67 +650,98 @@ public abstract class RS_new<T> {
 		return (arrayObj instanceof java.sql.Array) ? (Boolean[]) ((java.sql.Array) arrayObj).getArray() : null;
 	}
 
-
-
 	/**
-	 * Ejecuta un script SQL completo (múltiples sentencias separadas por ';').
-	 * El driver PostgreSQL envía el script por el protocolo de consulta simple.
-	 *
-	 * @param conn conexión JDBC.
-	 * @param sql  script a ejecutar.
-	 * @throws SQLException si falla la ejecución.
+	 * Lee un UUID o null.
+	 * @param column
+	 * @return 
+	 * @throws java.sql.SQLException 
 	 */
-	private static void exec(Connection conn, String sql) throws SQLException {
-		try (Statement st = conn.createStatement()) {
-			st.execute(sql);
-		}
-		if (FLAGS.isDEBUG()) {System.out.println("RS: Script ejecutado (" + sql.length() + " bytes).");}
+	protected UUID uuid(String column) throws SQLException {
+		Object value = RST.getObject(column);
+		return value == null ? null : (UUID) value;
 	}
 
 	/**
-	 * Construye el mapa canónico de la fila actual.
-	 *
-	 * @return mapa clave-valor serializable a msgpack.
-	 * @throws SQLException si falla la lectura.
+	 * Lee un string o null.
+	 * @param column
+	 * @return 
+	 * @throws java.sql.SQLException 
 	 */
-	//public abstract Map<String, Object> getCurrent() throws SQLException;
-
-	/** Lee un string o null. */
 	protected String str(String column) throws SQLException {
 		String value = RST.getString(column);
 		return RST.wasNull() ? null : value;
 	}
 
-	/** Lee un Long o null. */
+	/**
+	 * Lee un Timestamp tal cual (para asignar a campos Timestamp del POJO).
+	 * @param column
+	 * @return 
+	 * @throws java.sql.SQLException 
+	 */
+	protected Timestamp timestamp(String column) throws SQLException {
+		return RST.getTimestamp(column);
+	}
+
+	/**
+	 * Lee un Long o null.
+	 * @param column
+	 * @return 
+	 * @throws java.sql.SQLException 
+	 */
 	protected Long lng(String column) throws SQLException {
 		long value = RST.getLong(column);
 		return RST.wasNull() ? null : value;
 	}
 
-	/** Lee un Integer o null. */
+	/**
+	 * Lee un Integer o null.
+	 * @param column
+	 * @return 
+	 * @throws java.sql.SQLException 
+	 */
 	protected Integer integer(String column) throws SQLException {
 		int value = RST.getInt(column);
 		return RST.wasNull() ? null : value;
 	}
 
-	/** Lee un Double o null. */
+	/**
+	 * Lee un Double o null.
+	 * @param column
+	 * @return 
+	 * @throws java.sql.SQLException 
+	 */
 	protected Double dbl(String column) throws SQLException {
 		double value = RST.getDouble(column);
 		return RST.wasNull() ? null : value;
 	}
 
-	/** Lee un BigDecimal o null. */
+	/**
+	 * Lee un BigDecimal o null.
+	 * @param column
+	 * @return 
+	 * @throws java.sql.SQLException 
+	 */
 	protected BigDecimal big(String column) throws SQLException {
 		BigDecimal value = RST.getBigDecimal(column);
 		return RST.wasNull() ? null : value;
 	}
 
-	/** Lee un BigDecimal y lo formatea como dinero/cantidad con 2 decimales. */
+	/**
+	 * Lee un BigDecimal y lo formatea como dinero/cantidad con 2 decimales.
+	 * @param column
+	 * @return 
+	 * @throws java.sql.SQLException 
+	 */
 	protected String money(String column) throws SQLException {
 		return toMoney(big(column));
 	}
 
-	/** Lee un Timestamp y lo devuelve en ISO-8601 con zona UTC. */
+	/**
+	 * Lee un Timestamp y lo devuelve en ISO-8601 con zona UTC.
+	 * @param column
+	 * @return 
+	 * @throws java.sql.SQLException 
+	 */
 	protected String ts(String column) throws SQLException {
 		Timestamp value = RST.getTimestamp(column);
 		if (value == null) {
@@ -452,14 +750,20 @@ public abstract class RS_new<T> {
 		return toIso(value);
 	}
 
-	/** Lee un Boolean o null. */
+	/**
+	 * Lee un Boolean o null.
+	 * @param column
+	 * @return 
+	 * @throws java.sql.SQLException 
+	 */
 	protected Boolean bool(String column) throws SQLException {
 		boolean value = RST.getBoolean(column);
 		return RST.wasNull() ? null : value;
 	}
 
 	/**
-	 * Convierte una fecha a ISO-8601 con zona UTC ({@code 2026-08-03T12:00:00.000+00:00}).
+	 * Convierte una fecha a ISO-8601 con zona UTC
+	 * ({@code 2026-08-03T12:00:00.000+00:00}).
 	 *
 	 * @param date fecha a convertir.
 	 * @return cadena ISO-8601.
@@ -499,12 +803,6 @@ public abstract class RS_new<T> {
 	}
 
 
-
-	/** Mapa ordenado vacío para el recurso en construcción.
-	 * @return  */
-	protected LinkedHashMap<String, Object> row() {
-		return new LinkedHashMap<>();
-	}
 
 	public Connection getMyConn() {
 		return MyConn;
@@ -554,30 +852,26 @@ public abstract class RS_new<T> {
 		this.RST = RST;
 	}
 
-	/**
-	 * @return the sqlAllFieldsSelect
-	 */
 	public String getSqlAllFieldsSelect() {
 		return sqlAllFieldsSelect;
 	}
 
-	/**
-	 * @param sqlAllFieldsSelect the sqlAllFieldsSelect to set
-	 */
 	public void setSqlAllFieldsSelect(String sqlAllFieldsSelect) {
 		this.sqlAllFieldsSelect = sqlAllFieldsSelect;
 	}
 
-	/**
-	 * @return the sqlAppendTail
-	 */
+	public String getSqlAllFieldsSelectJoins() {
+		return sqlAllFieldsSelectJoins;
+	}
+
+	public void setSqlAllFieldsSelectJoins(String sqlAllFieldsSelectJoins) {
+		this.sqlAllFieldsSelectJoins = sqlAllFieldsSelectJoins;
+	}
+
 	public String getSqlAppendTail() {
 		return sqlAppendTail;
 	}
 
-	/**
-	 * @param sqlAppendTail the sqlAppendTail to set
-	 */
 	public void setSqlAppendTail(String sqlAppendTail) {
 		this.sqlAppendTail = sqlAppendTail;
 	}
