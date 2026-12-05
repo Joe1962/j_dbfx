@@ -1,5 +1,26 @@
 CHANGELOG j_dbfx:
 
+261204
+	RS_new: sqlExecQuery, sqlExecUpdate now handle List of parameters.
+	RS_new: isBoolFieldByOtherField now uses map of REC_FieldValueComparison.
+	RS_new: Count now has 2 versions, one uses class dbCountField, the other has String parameter.
+	RS_new: Count now uses buildWhereClause.
+	RS_new: delRows now disallows empty or null fields map, for full DELETE use doTruncateTable.
+	RS_new: Remodeled selectAll, selectFields due to selectSQL changes.
+	RS_new: selectAll, selectFields, selectKeysetPaginated now uses buildSelectClause.
+	RS_new: selectSQL map variant now uses buildWhereClause, map of REC_FieldValueComparison.
+	RS_new: Fixes to buildWhereClause, buildOrderByClause.
+	RS_new: buildSelectClause now has 2 variants, one uses class selectColumns, other has map parameter.
+	RS_new: Added setDbSchemaAndTable as single entry point to correctly set these variables.
+	RS_new: setDbSchema, setDbTableName, setDbTableFull made private.
+	RS_new: setDbCountField is now a custom setter, processes parameter through 'q' method.
+	RS_new: method q should now be idempotent.
+	RS_new: Added close() method to close pstmtCurrent, stmt.
+	RS_new: Added stmtCurrent class variable, closed at start of sqlExec, left open at end.
+	RS_new: Added pstmtCurrent class variable, closed at start of sqlExecQuery, left open at end.
+	RS_new: modSQL, prepSQL now throw deprecated exception.
+	Added record REC_FieldValueComparison.
+	Added enum ComparisonOperators.
 261202
 	RS_new: Added buildSelectClause.
 261201
