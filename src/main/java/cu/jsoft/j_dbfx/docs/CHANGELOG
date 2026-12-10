@@ -1,6 +1,11 @@
 CHANGELOG j_dbfx:
 
+261210
+	exception: Removed TYP_DB_ERROR.
+	SQLx: handleExceptionPG, setupExtraInfoText now use REC_ExceptionInfo instead of TYP_DB_ERROR.
 261204
+	SQLx: handleExceptionPG, setupExtraInfoText now use TYP_DB_ERROR.
+	exception: Added TYP_DB_ERROR.
 	RS_new: sqlExecQuery, sqlExecUpdate now handle List of parameters.
 	RS_new: isBoolFieldByOtherField now uses map of REC_FieldValueComparison.
 	RS_new: Count now has 2 versions, one uses class dbCountField, the other has String parameter.

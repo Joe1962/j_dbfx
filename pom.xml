@@ -3,7 +3,7 @@
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>cu.jsoft</groupId>
 	<artifactId>j_dbfx</artifactId>
-	<version>1.0.18</version>
+	<version>1.0.19</version>
 	<packaging>jar</packaging>
 	<dependencies>
 		<dependency>
@@ -115,7 +115,7 @@
 	 <dependency>
 	  <groupId>${project.groupId}</groupId>
 	  <artifactId>j_utilsfx</artifactId>
-	  <version>1.9.0</version>
+	  <version>1.9.1</version>
 	 </dependency>
 	</dependencies>
 	<properties>

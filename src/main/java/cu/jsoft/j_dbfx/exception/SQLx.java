@@ -6,6 +6,7 @@ package cu.jsoft.j_dbfx.exception;
 
 import cu.jsoft.j_dbfx.types.TYP_ConfigDBJSON;
 import static cu.jsoft.j_utilsfx.global.CONSTS.NEW_LINE;
+import cu.jsoft.j_utilsfx.global.records.REC_ExceptionInfo;
 import static cu.jsoft.j_utilsfx.utils.SUB_PopupsFX.SimpleDialog;
 import static cu.jsoft.j_utilsfx.utils.SUB_UtilsFXResources.getResourceImage;
 import static cu.jsoft.j_utilsfx.utils.SUB_UtilsNotifications.echoln;
@@ -48,33 +49,33 @@ public class SQLx {
 		}
 	}
 
-	public boolean handleExceptionPG(SQLException e, boolean DebugMode) {
+	public boolean handleExceptionPG(SQLException e, REC_ExceptionInfo exInfo, boolean DebugMode) {
 		// return true for retry, false for not...
 		TYP_jdbc_exception MyJDBCException = mapExceptionPG().get(e.getSQLState());
 
-		StackTraceElement callerTrace = new Throwable().getStackTrace()[1];
-		HashMap<String, String> callerInfo = new HashMap<>();
-		callerInfo.put("file", callerTrace.getFileName().substring(0, callerTrace.getFileName().lastIndexOf('.')));
-		callerInfo.put("class", callerTrace.getClassName());
-		callerInfo.put("method", callerTrace.getMethodName());
-		callerInfo.put("line", Integer.toString(callerTrace.getLineNumber()));
+//		StackTraceElement callerTrace = new Throwable().getStackTrace()[1];
+//		HashMap<String, String> callerInfo = new HashMap<>();
+//		callerInfo.put("file", callerTrace.getFileName().substring(0, callerTrace.getFileName().lastIndexOf('.')));
+//		callerInfo.put("class", callerTrace.getClassName());
+//		callerInfo.put("method", callerTrace.getMethodName());
+//		callerInfo.put("line", Integer.toString(callerTrace.getLineNumber()));
 
 		if (MyJDBCException == null) {
 //			GLOBAL.logLogger.log(Level.SEVERE, "Unknown PG SQL Exception" + ". Detalles: {0}", new Object[]{e.getMessage()});
 			echoln("Unknown PG SQL Exception. Detalles: " + e.getMessage(), DebugMode, false);
-			String strExtraInfo = setupExtraInfoText(callerInfo, true);
+			String strExtraInfo = setupExtraInfoText(exInfo, true);
 			// TODO: old webview stuff to convert...
 			//doDLGSQLCritErrUnMapped("ERROR SQL: " + e.getSQLState(), e.getLocalizedMessage(), strExtraInfo + Arrays.toString(e.getStackTrace()));
 			doDLGSQLCritErrText("ERROR SQL: " + e.getSQLState(), e.getLocalizedMessage(), strExtraInfo);
 		} else {
 			if (MyJDBCException.isRetry()) {
-				String strExtraInfo = setupExtraInfoText(callerInfo, false);
+				String strExtraInfo = setupExtraInfoText(exInfo, false);
 				// TODO: old webview stuff to convert...
 				if (doDLGSQLModConfig("ERROR SQL: " + MyJDBCException.getPg_sql_state(), MyJDBCException.getMesg(), strExtraInfo)) {
 					return true;
 				}
 			} else {
-				String strExtraInfo = setupExtraInfoText(callerInfo, false);
+				String strExtraInfo = setupExtraInfoText(exInfo, false);
 				doDLGSQLCritErrText("ERROR SQL: " + MyJDBCException.getPg_sql_state() + ", " + MyJDBCException.getMesg(), e.getLocalizedMessage(), strExtraInfo);
 			}
 		}
@@ -85,12 +86,13 @@ public class SQLx {
 		return mapExceptionPG().get(e.getSQLState());
 	}
 
-	private String setupExtraInfoText(HashMap callerInfo, boolean boolUnmapped) {
+	private String setupExtraInfoText(REC_ExceptionInfo exInfo, boolean boolUnmapped) {
 		StringBuilder ExtraInfo = new StringBuilder();
 
-		ExtraInfo.append("Clase: ").append(callerInfo.get("file")).append(NEW_LINE);
-		ExtraInfo.append("Método: ").append(callerInfo.get("method")).append(NEW_LINE);
-		ExtraInfo.append("Línea: ").append(callerInfo.get("line")).append(NEW_LINE);
+		ExtraInfo.append("Fichero: ").append(exInfo.filename()).append(NEW_LINE);
+		ExtraInfo.append("Clase: ").append(exInfo.className()).append(NEW_LINE);
+		ExtraInfo.append("Método: ").append(exInfo.methodName()).append(NEW_LINE);
+		ExtraInfo.append("Línea: ").append(String.valueOf(exInfo.lineNumber())).append(NEW_LINE);
 		ExtraInfo.append(NEW_LINE);
 		ExtraInfo.append("Driver: ").append(theDBConfig.getDBDRIVER()).append(NEW_LINE);
 		ExtraInfo.append("Server: ").append(theDBConfig.getDBHOST()).append(NEW_LINE);

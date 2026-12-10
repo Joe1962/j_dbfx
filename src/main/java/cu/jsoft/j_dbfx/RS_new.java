@@ -10,7 +10,7 @@ import cu.jsoft.j_dbfx.records.REC_insertColumn;
 import cu.jsoft.j_dbfx.global.FLAGS;
 import cu.jsoft.j_dbfx.types.REC_FieldValueComparison;
 import cu.jsoft.j_dbfx.types.TYP_FieldValuePair;
-import cu.jsoft.j_utilsfx.utils.SUB_exceptions;
+import cu.jsoft.j_utilsfx.utils.SUB_UtilsExceptions;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -505,11 +505,11 @@ public abstract class RS_new<T> implements AutoCloseable {
 	 */
 	public int delRows(SortedMap<Integer, REC_FieldValueComparison> mapParamWhere) throws SQLException, IllegalArgumentException {
 		if (mapParamWhere == null) {
-			throw SUB_exceptions.illegal(logClassDesc, "delRows", ": mapParamWhere cannot be NULL...");
+			throw SUB_UtilsExceptions.illegal(logClassDesc, "delRows", ": mapParamWhere cannot be NULL...");
 		}
 
 		if (mapParamWhere.isEmpty()) {
-			throw SUB_exceptions.illegal(logClassDesc, "delRows", ": mapParamWhere cannot be empty...");
+			throw SUB_UtilsExceptions.illegal(logClassDesc, "delRows", ": mapParamWhere cannot be empty...");
 		}
 
 		StringBuilder SQL = new StringBuilder("DELETE FROM  ");
@@ -675,7 +675,7 @@ public abstract class RS_new<T> implements AutoCloseable {
 
 	@Deprecated(forRemoval = true)
 	public int modSQL(String SQL, HashMap<Integer, Object> fv) throws UnsupportedOperationException {
-		throw SUB_exceptions.deprecated(logClassDesc, "delRows");
+		throw SUB_UtilsExceptions.deprecated(logClassDesc, "delRows");
 
 //		int retInt;
 //
@@ -697,7 +697,7 @@ public abstract class RS_new<T> implements AutoCloseable {
 
 	@Deprecated(forRemoval = true)
 	protected String prepSQL(String SQL, String OrderByString) throws UnsupportedOperationException {
-		throw SUB_exceptions.deprecated(logClassDesc, "prepSQL");
+		throw SUB_UtilsExceptions.deprecated(logClassDesc, "prepSQL");
 
 //		if (!OrderByString.isBlank()) {
 //			return SQL + " " + OrderByString + ";";
