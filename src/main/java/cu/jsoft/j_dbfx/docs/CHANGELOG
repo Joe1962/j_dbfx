@@ -1,5 +1,9 @@
 CHANGELOG j_dbfx:
 
+261215
+	Renamed RS to RS_old, RS_new to RS.
+	Added OrderByOperators, REC_orderByColumn.
+	RS_new: Updated to SALVA Backend modifications.
 261210
 	exception: Removed TYP_DB_ERROR.
 	SQLx: handleExceptionPG, setupExtraInfoText now use REC_ExceptionInfo instead of TYP_DB_ERROR.
