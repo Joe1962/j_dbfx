@@ -10,7 +10,7 @@ import cu.jsoft.j_dbfx.records.REC_tableStruct;
 import cu.jsoft.j_dbfx.records.REC_insertColumn;
 import cu.jsoft.j_dbfx.global.FLAGS;
 import cu.jsoft.j_dbfx.records.REC_orderByColumn;
-import cu.jsoft.j_dbfx.types.REC_FieldValueComparison;
+import cu.jsoft.j_dbfx.records.REC_FieldValueComparison;
 import cu.jsoft.j_dbfx.types.TYP_FieldValuePair;
 import cu.jsoft.j_utilsfx.utils.SUB_UtilsExceptions;
 import java.math.BigDecimal;

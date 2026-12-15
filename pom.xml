@@ -3,7 +3,7 @@
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>cu.jsoft</groupId>
 	<artifactId>j_dbfx</artifactId>
-	<version>1.0.19</version>
+	<version>1.0.21</version>
 	<packaging>jar</packaging>
 	<dependencies>
 		<dependency>
