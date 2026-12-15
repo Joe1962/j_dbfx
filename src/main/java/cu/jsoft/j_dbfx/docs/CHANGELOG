@@ -1,6 +1,7 @@
 CHANGELOG j_dbfx:
 
 261215
+	Renamed LibInfo to projInfo for consistency.
 	Moved REC_FieldValueComparison from types to records package.
 	Renamed RS to RS_old, RS_new to RS.
 	Added OrderByOperators, REC_orderByColumn.

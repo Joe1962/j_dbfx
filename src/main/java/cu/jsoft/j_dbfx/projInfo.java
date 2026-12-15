@@ -8,11 +8,11 @@ package cu.jsoft.j_dbfx;
  *
  * @author joe1962
  */
-public class LibInfo {
+public class projInfo {
 	// Lib constants:
 	private static final String TITLE = "j_dbfx";
-	private static final String VERSION = "1.0.21";
-	private static final String BUILD = "261215.02";
+	private static final String VERSION = "1.0.22";
+	private static final String BUILD = "261215.03";
 
 
 
@@ -39,16 +39,16 @@ public class LibInfo {
 
 
 
-	public static LibInfo getInstance() {
+	public static projInfo getInstance() {
 		return infoHolder.INSTANCE;
 	}
 
-	private LibInfo() {
+	private projInfo() {
 	}
 
 	private static class infoHolder {
 
-		private static final LibInfo INSTANCE = new LibInfo();
+		private static final projInfo INSTANCE = new projInfo();
 	}
 
 }
