@@ -11,8 +11,8 @@ package cu.jsoft.j_dbfx;
 public class projInfo {
 	// Lib constants:
 	private static final String TITLE = "j_dbfx";
-	private static final String VERSION = "1.0.22";
-	private static final String BUILD = "261215.03";
+	private static final String VERSION = "1.0.23";
+	private static final String BUILD = "261217.01";
 
 
 
