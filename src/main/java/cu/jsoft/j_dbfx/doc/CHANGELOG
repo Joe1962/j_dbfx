@@ -1,5 +1,7 @@
 CHANGELOG j_dbfx:
 
+261218
+	SQLx: Renamed handleExceptionPG to handleExceptionSQL.
 261217
 	Renamed docs folder to doc for consistency.
 261215

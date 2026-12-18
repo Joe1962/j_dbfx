@@ -5,14 +5,14 @@ TODO j_dbfx:
 *******************************************************
 
 PRIORITY HIGH:
+	SQLx: Work on a generic exception dialog based on handleExceptionSQL.
 	RS_new: Work on generalizing selectKeysetPaginated.
 	RS_new: SelectByUUID, SelectByNick, SelectByOtherField, isBoolFieldByOtherField must use buildSelectClause.
 	RS_new.updateRowNew: convert paramWhere to mapParamWhere.
 	SQLx error message can be too long, check to truncate before popup.
-	SQLx.handleExceptionPG: outputs the caller class and line number, not where the exception really ocurred.
 
 PRIORITY MID:
-
+	Check out and work on SQLx.handleException and the other unused stuff. 
 
 LONGTERM:
 

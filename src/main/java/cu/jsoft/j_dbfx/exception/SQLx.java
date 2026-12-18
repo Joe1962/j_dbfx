@@ -49,10 +49,13 @@ public class SQLx {
 		}
 	}
 
-	public boolean handleExceptionPG(SQLException e, REC_ExceptionInfo exInfo, boolean DebugMode) {
+	public boolean handleExceptionSQL(SQLException e, REC_ExceptionInfo exInfo, boolean DebugMode) {
 		// return true for retry, false for not...
 		TYP_jdbc_exception MyJDBCException = mapExceptionPG().get(e.getSQLState());
 
+//
+//		NOTE: This was the old way, but it would give the wrong place for the error...
+//
 //		StackTraceElement callerTrace = new Throwable().getStackTrace()[1];
 //		HashMap<String, String> callerInfo = new HashMap<>();
 //		callerInfo.put("file", callerTrace.getFileName().substring(0, callerTrace.getFileName().lastIndexOf('.')));
