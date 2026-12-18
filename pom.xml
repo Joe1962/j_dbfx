@@ -115,7 +115,7 @@
 	 <dependency>
 	  <groupId>${project.groupId}</groupId>
 	  <artifactId>j_utilsfx</artifactId>
-	  <version>1.9.2</version>
+	  <version>${project.version}</version>
 	 </dependency>
 	</dependencies>
 	<properties>

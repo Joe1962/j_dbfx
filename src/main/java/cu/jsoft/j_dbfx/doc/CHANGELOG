@@ -1,6 +1,7 @@
 CHANGELOG j_dbfx:
 
 261218
+	Changed own libs dependency versions to 1.0.0 to try and avoid dependency hell.
 	SQLx: Renamed handleExceptionPG to handleExceptionSQL.
 261217
 	Renamed docs folder to doc for consistency.
